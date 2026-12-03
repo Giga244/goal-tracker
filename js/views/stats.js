@@ -1,7 +1,7 @@
 // Statistics: perfect days, how each goal went over the last 7 or 30 days, streaks,
-// and a small chart of the last 7 days of steps.
+// and small charts of the last 7 days of steps and of calories.
 
-import { getState } from '../store.js';
+import { getState, caloriesGoal } from '../store.js';
 import { todayKey, addDays, shortWeekday } from '../dates.js';
 import { rangeStats, streaks, perfectDays, lastDays, isDone, isWeekly, scheduleLabel } from '../logic.js';
 import { esc, fmt, shortNumber } from '../util.js';
@@ -14,7 +14,7 @@ function goalLabel(goal) {
 }
 
 // Seven bars, one per day, with a dashed line at the target.
-function stepsChart(state, goal, today) {
+function weekChart(state, goal, today) {
   const days = lastDays(state, goal.id, today, 7);
   const top = Math.max(goal.target, ...days.map((d) => d.value));
   const total = days.reduce((n, d) => n + d.value, 0);
@@ -52,6 +52,7 @@ export function render(root) {
 
   const perfect = perfectDays(state, today);
   const steps = stepsGoal();
+  const eaten = caloriesGoal();
 
   root.innerHTML = `
     <header class="top plain">
@@ -101,7 +102,8 @@ export function render(root) {
           }).join('')}
         </section>`}
 
-      ${steps ? stepsChart(state, steps, today) : ''}`}`;
+      ${steps ? weekChart(state, steps, today) : ''}
+      ${eaten ? weekChart(state, eaten, today) : ''}`}`;
 
   root.querySelectorAll('#range button').forEach((b) =>
     b.addEventListener('click', () => {

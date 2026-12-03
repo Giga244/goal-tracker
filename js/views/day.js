@@ -11,6 +11,7 @@ import { openEditor } from '../editor.js';
 import { celebrate } from '../confetti.js';
 import { startSync, isSyncPending, openPasteSheet, syncedText } from '../steps.js';
 import { saveBackup } from '../backup.js';
+import { foodBlock, wireFood, macrosText } from '../food.js';
 
 const RING_LENGTH = 2 * Math.PI * 52;
 
@@ -129,7 +130,33 @@ function checkRow(goal, value, today) {
     </div>`;
 }
 
+// The calories goal: its number is the total of the day's food list, so it is not typed here.
+function caloriesRow(goal, value, today) {
+  const macros = macrosText(day);
+  return `
+    <div class="goal number calories ${rowClasses(goal, value)}" data-id="${goal.id}">
+      <div class="goal-line">
+        ${emojiSpan(goal)}
+        <div class="g-main">
+          <span class="g-name">${esc(goal.name)}</span>
+          <span class="g-sub">${subText(goal, today)}</span>
+        </div>
+        <span class="num-total">${fmt(value)}</span>
+      </div>
+      <div class="bar"><i style="width:${progress(goal, value) * 100}%"></i></div>
+      <div class="num-foot">
+        <span class="num-info">
+          <span class="num-now">${fmt(value)} / ${fmt(goal.target)} ${esc(goal.unit)}</span>
+          ${macros ? `<span class="synced">${macros}</span>` : ''}
+        </span>
+        <span class="foot-actions">${editButton(goal)}</span>
+      </div>
+      ${foodBlock(day)}
+    </div>`;
+}
+
 function numberRow(goal, value, today) {
+  if (goal.isCalories) return caloriesRow(goal, value, today);
   const showSync = goal.isSteps && day === today;
   return `
     <div class="goal number ${rowClasses(goal, value)}" data-id="${goal.id}">
@@ -343,6 +370,10 @@ export function render(root) {
   // Number goals: typing updates the bar and the score straight away.
   root.querySelectorAll('.goal.number').forEach((row) => {
     const goal = getState().goals.find((g) => g.id === row.dataset.id);
+    if (row.classList.contains('calories')) {
+      wireFood(row, day);
+      return;
+    }
     const input = row.querySelector('.num-input');
 
     input.addEventListener('focus', () => input.select());

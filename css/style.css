@@ -152,6 +152,10 @@ h1, h2, p { margin: 0; }
   background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
   font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
+.num-total {
+  flex: none; min-width: 72px; padding: 9px 2px 9px 10px; text-align: right;
+  font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums;
+}
 .num-input:focus, .field input:focus, .inline input:focus { outline: none; border-color: var(--accent); }
 .plus {
   flex: none; height: 42px; padding: 0 12px; border-radius: 12px;
@@ -180,6 +184,36 @@ h1, h2, p { margin: 0; }
   font-size: 13px; font-weight: 600; color: var(--accent);
 }
 .mini.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-ink); border-color: transparent; }
+
+/* ---------- Food list under the calories goal ---------- */
+
+.food-actions { display: flex; gap: 8px; margin-top: 12px; }
+.food-actions .mini { padding: 9px 14px; font-size: 14px; }
+.food-list { margin-top: 12px; border-top: 1px solid var(--line); }
+.food-item {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 2px; text-align: left; border-bottom: 1px solid var(--line);
+}
+.food-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.food-item:active { opacity: 0.7; }
+.food-name { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.food-name small { display: block; font-size: 12px; color: var(--muted); }
+.food-kcal { flex: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.food-kcal::after { content: " kcal"; font-size: 12px; font-weight: 500; color: var(--muted); }
+.food-empty { margin-top: 12px; font-size: 13px; color: var(--muted); }
+
+.food-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0 14px; text-align: center; }
+.food-photo { display: block; width: 100%; max-height: 240px; object-fit: cover; border-radius: 16px; margin-bottom: 10px; }
+.food-photo.small { max-height: 150px; margin-bottom: 14px; }
+.food-said { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 6px; }
+.spinner {
+  width: 34px; height: 34px; margin: 6px 0; border-radius: 50%;
+  border: 3px solid var(--card-2); border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite !important;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+a.btn { text-decoration: none; color: var(--text); }
+.sheet > .tip { margin: 0 0 14px; }
 
 /* ---------- Categories, backup banner, mood and note ---------- */
 
@@ -341,7 +375,7 @@ button.cal-day:active { transform: scale(0.92); }
 
 .field { display: block; margin-bottom: 16px; }
 .label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
-.field input[type="text"], .inline input {
+.field input[type="text"], .field input[type="password"], .inline input {
   width: 100%; padding: 13px 14px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 13px;
   font-size: 17px;

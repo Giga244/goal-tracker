@@ -2,14 +2,15 @@
 // The shape of the data is described in schema.js.
 
 import { todayKey } from './dates.js';
-import { blank, normalize } from './schema.js';
+import { blank, normalize, cleanFood } from './schema.js';
+import { caloriesGoalOf, syncAllCalories, addFoodTo, updateFoodIn, removeFoodFrom } from './logic.js';
 
 const STORAGE_KEY = 'goal-tracker-data-v1';
 const listeners = new Set();
 
 let state = load();
 let lastValueChangeAt = 0;
-let undoSnapshot = null; // goals and log as they were just before the last delete
+let undoSnapshot = null; // goals, log and food as they were just before the last delete
 
 function load() {
   try {
@@ -43,8 +44,8 @@ export function lastValueChange() {
   return lastValueChangeAt;
 }
 
-function newId() {
-  return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function newId(prefix = 'g') {
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
 // 1-7 for a "times per week" goal, 0 for a goal with fixed weekdays.
@@ -55,6 +56,23 @@ function cleanPerWeek(value) {
 
 function clearOtherStepsGoals(keepId) {
   for (const g of state.goals) if (g.id !== keepId) g.isSteps = false;
+}
+
+// The steps goal and the calories goal are each one single goal, and never the same one.
+function setSpecial(goal, fields) {
+  const number = fields.type === 'number';
+  const wasCalories = goal.isCalories;
+  goal.isCalories = number && !!fields.isCalories;
+  goal.isSteps = number && !!fields.isSteps && !goal.isCalories;
+  if (goal.isSteps) clearOtherStepsGoals(goal.id);
+  if (goal.isCalories) {
+    for (const g of state.goals) if (g.id !== goal.id) g.isCalories = false;
+    if (!wasCalories) syncAllCalories(state);
+  }
+}
+
+export function caloriesGoal() {
+  return caloriesGoalOf(state);
 }
 
 export function addGoal(fields) {
@@ -70,10 +88,11 @@ export function addGoal(fields) {
     perWeek: cleanPerWeek(fields.perWeek),
     createdAt: todayKey(),
     archivedAt: null,
-    isSteps: fields.type === 'number' && !!fields.isSteps,
+    isSteps: false,
+    isCalories: false,
   };
   state.goals.push(goal);
-  if (goal.isSteps) clearOtherStepsGoals(goal.id);
+  setSpecial(goal, fields);
   commit();
   return goal;
 }
@@ -89,8 +108,7 @@ export function updateGoal(id, fields) {
   goal.unit = fields.type === 'number' ? fields.unit || '' : '';
   goal.days = fields.days;
   goal.perWeek = cleanPerWeek(fields.perWeek);
-  goal.isSteps = fields.type === 'number' && !!fields.isSteps;
-  if (goal.isSteps) clearOtherStepsGoals(goal.id);
+  setSpecial(goal, fields);
   commit();
 }
 
@@ -100,17 +118,19 @@ export function updateGoal(id, fields) {
 export function removeGoal(id, keepHistory) {
   const goal = state.goals.find((g) => g.id === id);
   if (!goal) return;
-  undoSnapshot = JSON.stringify({ goals: state.goals, log: state.log });
+  undoSnapshot = JSON.stringify({ goals: state.goals, log: state.log, food: state.food });
 
   const today = todayKey();
   const hasPast = Object.keys(state.log).some((day) => day < today && state.log[day][id] != null);
   if (keepHistory && hasPast) {
     goal.archivedAt = today;
     goal.isSteps = false;
+    goal.isCalories = false;
     if (state.log[today]) delete state.log[today][id];
   } else {
     state.goals = state.goals.filter((g) => g.id !== id);
     for (const day of Object.keys(state.log)) delete state.log[day][id];
+    if (goal.isCalories) state.food = {}; // the food list belongs to the calories goal
   }
   for (const day of Object.keys(state.log)) {
     if (!Object.keys(state.log[day]).length) delete state.log[day];
@@ -125,6 +145,7 @@ export function undoRemoveGoal() {
   undoSnapshot = null;
   state.goals = saved.goals;
   state.log = saved.log;
+  state.food = saved.food || {};
   commit();
   return true;
 }
@@ -152,6 +173,28 @@ export function setValue(day, goalId, value, { silent = false } = {}) {
   }
   lastValueChangeAt = Date.now();
   commit(silent);
+}
+
+// Food entries: { name, portion, calories, protein, carbs, fat }. Their calories add up
+// into the calories goal of that day. "index" puts an entry back where it was (undo).
+export function addFood(day, fields, index = -1) {
+  const item = cleanFood({ ...fields, id: fields.id || newId('f') });
+  addFoodTo(state, day, item, index);
+  lastValueChangeAt = Date.now();
+  commit();
+  return item;
+}
+
+export function updateFood(day, id, fields) {
+  if (!updateFoodIn(state, day, id, cleanFood({ ...fields, id }))) return;
+  lastValueChangeAt = Date.now();
+  commit();
+}
+
+export function removeFood(day, id) {
+  const removed = removeFoodFrom(state, day, id);
+  if (removed) commit();
+  return removed;
 }
 
 // The mood (1-5, or 0 for none) and the note of a day. Pass only what changed.

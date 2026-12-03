@@ -68,6 +68,10 @@ export function openEditor(goal = null) {
         <input id="g-steps" type="checkbox" ${goal && goal.isSteps ? 'checked' : ''}>
         <span>This is my steps goal<small>Shows a “Sync from Health” button for it</small></span>
       </label>
+      <label class="toggle">
+        <input id="g-calories" type="checkbox" ${goal && goal.isCalories ? 'checked' : ''}>
+        <span>This is my calories goal<small>Adds “📷 Add food” and a food list that adds up into it</small></span>
+      </label>
     </div>
 
     <div class="field">
@@ -174,6 +178,16 @@ export function openEditor(goal = null) {
       $('#g-category').value = b.dataset.category;
     }));
 
+  // A goal is the steps goal or the calories goal, not both.
+  $('#g-steps').addEventListener('change', () => {
+    if ($('#g-steps').checked) $('#g-calories').checked = false;
+  });
+  $('#g-calories').addEventListener('change', () => {
+    if (!$('#g-calories').checked) return;
+    $('#g-steps').checked = false;
+    if (!$('#g-unit').value.trim()) $('#g-unit').value = 'kcal';
+  });
+
   emojiInput.addEventListener('input', () => {
     draft.emoji = emojiInput.value.trim();
     paint();
@@ -213,6 +227,7 @@ export function openEditor(goal = null) {
       days: [...draft.days].sort(),
       perWeek: draft.mode === 'week' ? draft.perWeek : 0,
       isSteps: $('#g-steps').checked,
+      isCalories: $('#g-calories').checked,
     };
     closeSheet();
     if (isNew) {

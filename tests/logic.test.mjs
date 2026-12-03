@@ -209,14 +209,15 @@ test('data saved by the first version of the app still loads, with nothing lost'
   const loaded = normalize(JSON.parse(JSON.stringify(old)));
   assert.deepEqual(loaded.log, old.log);
   assert.equal(loaded.goals.length, 2);
-  for (const [i, g] of old.goals.entries()) assert.deepEqual(loaded.goals[i], { ...g, category: '', perWeek: 0 });
+  for (const [i, g] of old.goals.entries()) assert.deepEqual(loaded.goals[i], { ...g, category: '', perWeek: 0, isCalories: false });
   assert.deepEqual(loaded.days, {});
+  assert.deepEqual(loaded.food, {});
   assert.deepEqual(loaded.settings, { shortcutName: 'Goal Steps', lastBackup: null, stepsSyncedAt: null });
 });
 
 test('new data (categories, mood, notes, sync time) survives a save and load', () => {
   const data = blank();
-  data.goals.push({ id: 'g1', name: 'A', emoji: '', category: 'Health', type: 'check', target: 1, unit: '', days: [1], perWeek: 0, createdAt: '2026-12-01', archivedAt: null, isSteps: false });
+  data.goals.push({ id: 'g1', name: 'A', emoji: '', category: 'Health', type: 'check', target: 1, unit: '', days: [1], perWeek: 0, createdAt: '2026-12-01', archivedAt: null, isSteps: false, isCalories: false });
   data.log['2026-12-03'] = { g1: 1 };
   data.days['2026-12-03'] = { mood: 4, note: 'კარგი დღე' };
   data.settings.lastBackup = '2026-12-02';
@@ -360,9 +361,118 @@ test('range stats: a weekly goal is measured in times, not in days', () => {
 
 test('times per week is saved and loaded; a broken value becomes a normal goal', () => {
   const data = blank();
-  const base = { name: 'A', emoji: '', category: '', type: 'check', target: 1, unit: '', days: [0, 1, 2, 3, 4, 5, 6], createdAt: '2026-12-01', archivedAt: null, isSteps: false };
+  const base = { name: 'A', emoji: '', category: '', type: 'check', target: 1, unit: '', days: [0, 1, 2, 3, 4, 5, 6], createdAt: '2026-12-01', archivedAt: null, isSteps: false, isCalories: false };
   data.goals.push({ id: 'g1', ...base, perWeek: 4 });
   assert.deepEqual(normalize(JSON.parse(JSON.stringify(data))), data);
   const odd = normalize({ goals: [{ id: 'x', ...base, perWeek: 9 }, { id: 'y', ...base, perWeek: '3' }, { id: 'z', ...base, perWeek: -1 }] });
   assert.deepEqual(odd.goals.map((g) => g.perWeek), [0, 0, 0]);
+});
+
+// ---------- version 1.3: food list and calories ----------
+
+import { caloriesGoalOf, foodTotals, syncCalories, syncAllCalories, addFoodTo, updateFoodIn, removeFoodFrom } from '../js/logic.js';
+import { cleanFood } from '../js/schema.js';
+
+const calories = (over = {}) => goal({ id: 'c', type: 'number', target: 2500, unit: 'kcal', isCalories: true, ...over });
+const food = (id, kcal, over = {}) => ({ id, name: id, portion: '', calories: kcal, protein: 0, carbs: 0, fat: 0, ...over });
+const foodState = (over = {}) => ({ goals: [calories()], log: {}, food: {}, ...over });
+
+test('food: totals add up calories, protein, carbs and fat', () => {
+  const list = [food('a', 310, { protein: 20.5, carbs: 30, fat: 12.2 }), food('b', 420, { protein: 35, carbs: 10.4, fat: 20 })];
+  assert.deepEqual(foodTotals(list), { calories: 730, protein: 55.5, carbs: 40.4, fat: 32.2 });
+  assert.deepEqual(foodTotals(undefined), { calories: 0, protein: 0, carbs: 0, fat: 0 });
+});
+
+test('food: adding, changing and deleting food keeps the calories goal equal to the list', () => {
+  const state = foodState();
+  addFoodTo(state, '2026-12-04', food('eggs', 310));
+  addFoodTo(state, '2026-12-04', food('salad', 420));
+  assert.equal(state.log['2026-12-04'].c, 730);
+  assert.deepEqual(dayScore(state, '2026-12-04'), { done: 0, total: 1 });
+
+  updateFoodIn(state, '2026-12-04', 'salad', food('salad', 500));
+  assert.equal(state.log['2026-12-04'].c, 810);
+
+  const removed = removeFoodFrom(state, '2026-12-04', 'eggs');
+  assert.equal(removed.index, 0);
+  assert.equal(state.log['2026-12-04'].c, 500);
+
+  // undo puts it back in the same place
+  addFoodTo(state, '2026-12-04', removed.item, removed.index);
+  assert.deepEqual(state.food['2026-12-04'].map((f) => f.id), ['eggs', 'salad']);
+  assert.equal(state.log['2026-12-04'].c, 810);
+
+  removeFoodFrom(state, '2026-12-04', 'eggs');
+  removeFoodFrom(state, '2026-12-04', 'salad');
+  assert.deepEqual(state.food, {});
+  assert.deepEqual(state.log, {});
+});
+
+test('food: reaching the target marks the calories goal as done', () => {
+  const state = foodState();
+  addFoodTo(state, '2026-12-04', food('big day', 2500));
+  assert.deepEqual(dayScore(state, '2026-12-04'), { done: 1, total: 1 });
+});
+
+test('food: a number typed before food lists existed is kept as its own entry', () => {
+  const state = foodState({ log: { '2026-12-03': { c: 1800 } } });
+  addFoodTo(state, '2026-12-03', food('snack', 200));
+  assert.deepEqual(state.food['2026-12-03'].map((f) => [f.name, f.calories]), [['Typed earlier', 1800], ['snack', 200]]);
+  assert.equal(state.log['2026-12-03'].c, 2000);
+  // a second entry does not add "Typed earlier" again
+  addFoodTo(state, '2026-12-03', food('tea', 5));
+  assert.equal(state.food['2026-12-03'].length, 3);
+  assert.equal(state.log['2026-12-03'].c, 2005);
+});
+
+test('food: other goals of the day are never touched', () => {
+  const state = foodState({ goals: [goal(), calories()], log: { '2026-12-04': { a: 1 } } });
+  addFoodTo(state, '2026-12-04', food('x', 100));
+  removeFoodFrom(state, '2026-12-04', 'x');
+  assert.deepEqual(state.log, { '2026-12-04': { a: 1 } });
+});
+
+test('food: without a calories goal the list is kept and nothing else changes', () => {
+  const state = { goals: [goal()], log: {}, food: {} };
+  assert.equal(caloriesGoalOf(state), null);
+  addFoodTo(state, '2026-12-04', food('x', 100));
+  assert.deepEqual(state.log, {});
+  // when a goal becomes the calories goal later, the days with food get their totals
+  state.goals.push(calories());
+  syncAllCalories(state);
+  assert.equal(state.log['2026-12-04'].c, 100);
+  syncCalories(state, '2026-12-01'); // a day without food: nothing appears
+  assert.equal(state.log['2026-12-01'], undefined);
+});
+
+test('food: an entry is cleaned before it is saved', () => {
+  assert.deepEqual(cleanFood({ id: 'f1', name: '  Khachapuri  ', portion: '1 slice', calories: 349.6, protein: 12.34, carbs: '40', fat: -3 }),
+    { id: 'f1', name: 'Khachapuri', portion: '1 slice', calories: 350, protein: 12.3, carbs: 40, fat: 0 });
+  assert.equal(cleanFood({ calories: 'lots' }, 'x').calories, 0);
+  assert.equal(cleanFood({ calories: 10 }, 'x').name, 'Food');
+  assert.equal(cleanFood('nope'), null);
+});
+
+test('food entries and the calories goal are in the backup and load back the same', () => {
+  const data = blank();
+  data.goals.push({ id: 'c', name: 'Calories', emoji: '🍽️', category: '', type: 'number', target: 2500, unit: 'kcal', days: [0, 1, 2, 3, 4, 5, 6], perWeek: 0, createdAt: '2026-12-01', archivedAt: null, isSteps: false, isCalories: true });
+  data.log['2026-12-04'] = { c: 730 };
+  data.food['2026-12-04'] = [
+    { id: 'f1', name: '2 კვერცხი და ტოსტი', portion: '2 eggs, 1 slice', calories: 310, protein: 20.5, carbs: 18, fat: 16 },
+    { id: 'f2', name: 'Chicken salad', portion: '', calories: 420, protein: 35, carbs: 10, fat: 20 },
+  ];
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(data))), data);
+});
+
+test('broken food data is dropped, and only one goal can be the calories goal', () => {
+  const g = (id, over = {}) => ({ id, name: id, type: 'number', target: 2000, createdAt: '2026-12-01', isCalories: true, ...over });
+  const loaded = normalize({
+    goals: [g('one'), g('two'), g('check', { type: 'check' }), g('both', { isCalories: false, isSteps: true })],
+    food: { 'bad-day': [{ name: 'x', calories: 1 }], '2026-12-04': ['junk', { name: 'Soup', calories: 150 }], '2026-12-05': 'junk' },
+  });
+  assert.deepEqual(loaded.goals.map((x) => x.isCalories), [true, false, false, false]);
+  assert.equal(loaded.goals[3].isSteps, true);
+  assert.deepEqual(Object.keys(loaded.food), ['2026-12-04']);
+  assert.deepEqual(loaded.food['2026-12-04'].map((f) => [f.name, f.calories]), [['Soup', 150]]);
+  assert.ok(loaded.food['2026-12-04'][0].id);
 });

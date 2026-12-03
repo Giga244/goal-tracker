@@ -237,3 +237,73 @@ export function lastDays(state, goalId, today, n) {
   }
   return out;
 }
+
+// ---------- Food and calories ----------
+
+// The goal that the food list adds up into, if there is one.
+export function caloriesGoalOf(state) {
+  return state.goals.find((g) => g.isCalories && !g.archivedAt) || null;
+}
+
+// Calories, protein, carbs and fat of a list of food entries, added together.
+export function foodTotals(list = []) {
+  const sum = (key) => Math.round(list.reduce((n, item) => n + (item[key] || 0), 0) * 10) / 10;
+  return { calories: Math.round(sum('calories')), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') };
+}
+
+// Makes the calories goal of a day equal to the calories of that day's food list.
+export function syncCalories(state, day) {
+  const goal = caloriesGoalOf(state);
+  if (!goal) return;
+  const total = foodTotals(state.food[day]).calories;
+  if (total > 0) {
+    if (!state.log[day]) state.log[day] = {};
+    state.log[day][goal.id] = total;
+  } else if (state.log[day]) {
+    delete state.log[day][goal.id];
+    if (!Object.keys(state.log[day]).length) delete state.log[day];
+  }
+}
+
+// When a goal becomes the calories goal, every day that has a food list gets its total.
+export function syncAllCalories(state) {
+  for (const day of Object.keys(state.food)) syncCalories(state, day);
+}
+
+// Adds a food entry to a day. If the calories goal already had a number typed for that day
+// (from before food lists existed), that number is kept as an entry of its own, so nothing is lost.
+export function addFoodTo(state, day, item, index = -1) {
+  let list = state.food[day];
+  if (!list) {
+    list = [];
+    state.food[day] = list;
+    const goal = caloriesGoalOf(state);
+    const earlier = goal ? Math.round(valueOf(state, goal.id, day)) : 0;
+    if (earlier > 0) {
+      list.push({ id: `earlier-${day}`, name: 'Typed earlier', portion: '', calories: earlier, protein: 0, carbs: 0, fat: 0 });
+    }
+  }
+  if (index >= 0 && index <= list.length) list.splice(index, 0, item);
+  else list.push(item);
+  syncCalories(state, day);
+}
+
+export function updateFoodIn(state, day, id, item) {
+  const list = state.food[day] || [];
+  const index = list.findIndex((f) => f.id === id);
+  if (index < 0) return false;
+  list[index] = { ...item, id };
+  syncCalories(state, day);
+  return true;
+}
+
+// Removes an entry and returns it with its place in the list, so the delete can be undone.
+export function removeFoodFrom(state, day, id) {
+  const list = state.food[day] || [];
+  const index = list.findIndex((f) => f.id === id);
+  if (index < 0) return null;
+  const [item] = list.splice(index, 1);
+  if (!list.length) delete state.food[day];
+  syncCalories(state, day);
+  return { item, index };
+}
