@@ -5,10 +5,12 @@ A simple personal daily goals tracker. It runs in the browser, can be added to t
 ## What it does
 
 - Daily goals you write yourself: tick them off, or type a number toward a target.
-- Each goal can have an emoji and its own weekdays.
-- Daily score, streaks, a calendar of past days, and 7 / 30 day statistics.
+- Each goal can have an emoji, a category you write yourself, and its own weekdays.
+- A mood and a short note for each day.
+- Daily score, streaks, perfect days, a calendar coloured by how much was done, and 7 / 30 day statistics.
 - Steps from Apple Health through an Apple Shortcut (or typed by hand).
-- Backup to a file and restore from it.
+- Backup to a file and restore from it, with a reminder when the last backup is older than 7 days.
+- Undo after deleting a goal.
 
 ## Try it on a computer
 
@@ -31,6 +33,7 @@ node --test "tests/*.test.mjs"
 | `index.html` | The page and the tab bar |
 | `css/style.css` | All the looks |
 | `js/store.js` | The data and saving it on the device |
+| `js/schema.js` | The shape of the saved data; makes old saved data load safely |
 | `js/logic.js` | The rules: scores, streaks, statistics, reading step counts |
 | `js/dates.js` | Date helpers |
 | `js/views/day.js` | The Today screen |
@@ -39,12 +42,14 @@ node --test "tests/*.test.mjs"
 | `js/views/settings.js` | Goals list, steps setup, backup |
 | `js/editor.js` | The add / edit goal form |
 | `js/steps.js` | Steps sync with the Apple Shortcut |
+| `js/backup.js` | Saving a backup file |
+| `js/motivation.js` | The lines shown when all goals are done |
 | `sw.js` | Offline mode |
 | `tools/` | A small test server and the icon maker |
 
 ## After changing the app
 
-Raise the number in `CACHE` at the top of `sw.js` (for example `goal-tracker-v2`). Phones then pick up the new version the second time the app is opened.
+Raise the number in `CACHE` at the top of `sw.js` (for example from `goal-tracker-v2` to `goal-tracker-v3`). Phones then pick up the new version the second time the app is opened.
 
 ## Steps from Apple Health
 

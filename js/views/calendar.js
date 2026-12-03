@@ -1,8 +1,9 @@
-// The calendar: one month at a time, each day shows how much of it was completed.
+// The calendar: one month at a time. Each day is coloured by how much of it was completed
+// (dark = little, bright green = everything). A small dot marks days with a mood or a note.
 
 import { getState } from '../store.js';
 import { todayKey, keyOf, monthName, WEEK } from '../dates.js';
-import { dayScore } from '../logic.js';
+import { dayScore, heatLevel } from '../logic.js';
 import { icons } from '../util.js';
 import { setDay } from './day.js';
 import { go } from '../nav.js';
@@ -32,18 +33,17 @@ export function render(root) {
       continue;
     }
     const score = dayScore(state, key);
-    const fraction = score.total ? score.done / score.total : 0;
+    const level = heatLevel(score.done, score.total);
     if (score.total) {
       tracked += 1;
-      sum += fraction;
-      if (fraction === 1) perfect += 1;
+      sum += score.done / score.total;
+      if (score.done === score.total) perfect += 1;
     }
-    const classes = ['cal-day'];
-    if (!score.total) classes.push('none');
-    if (fraction === 1) classes.push('full');
+    const classes = ['cal-day', level == null ? 'none' : `h${level}`];
     if (key === today) classes.push('today');
+    if (state.days[key]) classes.push('noted');
     cells.push(`
-      <button class="${classes.join(' ')}" data-day="${key}" style="--p:${fraction}"
+      <button class="${classes.join(' ')}" data-day="${key}"
         aria-label="${d}: ${score.done} of ${score.total} done"><b>${d}</b></button>`);
   }
 
@@ -59,13 +59,18 @@ export function render(root) {
       <div class="cal-grid">${cells.join('')}</div>
     </section>
 
+    <p class="legend">
+      <span>Little</span>
+      <i class="lg h0"></i><i class="lg h1"></i><i class="lg h2"></i><i class="lg h3"></i><i class="lg h4"></i>
+      <span>Everything</span>
+    </p>
+    <p class="legend small">A dot marks a day with a mood or a note.</p>
+
     <section class="tiles">
       <div class="tile"><b>${perfect}</b><span>perfect days</span></div>
       <div class="tile"><b>${tracked ? Math.round((sum / tracked) * 100) : 0}%</b><span>average day</span></div>
       <div class="tile"><b>${tracked}</b><span>days tracked</span></div>
-    </section>
-
-    <p class="legend"><i class="lg lg-0"></i> nothing <i class="lg lg-1"></i> some <i class="lg lg-2"></i> all done</p>`;
+    </section>`;
 
   root.querySelector('#prev-month').addEventListener('click', () => {
     month -= 1;

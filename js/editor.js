@@ -1,7 +1,8 @@
 // The form for adding a new goal or changing an existing one.
 
-import { addGoal, updateGoal, removeGoal } from './store.js';
+import { getState, addGoal, updateGoal, removeGoal, undoRemoveGoal } from './store.js';
 import { WEEK } from './dates.js';
+import { categoriesOf } from './logic.js';
 import { openSheet, closeSheet } from './sheet.js';
 import { esc, icons, parseNum, toast } from './util.js';
 
@@ -20,6 +21,7 @@ export function openEditor(goal = null) {
     emoji: goal ? goal.emoji : '',
     days: goal ? [...goal.days] : [0, 1, 2, 3, 4, 5, 6],
   };
+  const categories = categoriesOf(getState().goals);
 
   const sheet = openSheet(`
     <div class="sheet-head">
@@ -31,6 +33,15 @@ export function openEditor(goal = null) {
       <span class="label">Goal</span>
       <input id="g-name" type="text" maxlength="80" placeholder="Write your goal" autocomplete="off" value="${esc(goal ? goal.name : '')}">
     </label>
+
+    <div class="field">
+      <span class="label">Category (optional)</span>
+      <input id="g-category" type="text" maxlength="30" placeholder="Write your own" autocomplete="off" value="${esc(goal ? goal.category : '')}">
+      ${categories.length ? `
+        <div class="chips">
+          ${categories.map((c) => `<button type="button" data-category="${esc(c)}">${esc(c)}</button>`).join('')}
+        </div>` : ''}
+    </div>
 
     <div class="field">
       <span class="label">Type</span>
@@ -125,6 +136,11 @@ export function openEditor(goal = null) {
       paint();
     }));
 
+  sheet.querySelectorAll('.chips button').forEach((b) =>
+    b.addEventListener('click', () => {
+      $('#g-category').value = b.dataset.category;
+    }));
+
   emojiInput.addEventListener('input', () => {
     draft.emoji = emojiInput.value.trim();
     paint();
@@ -156,6 +172,7 @@ export function openEditor(goal = null) {
     const fields = {
       name,
       emoji: draft.emoji,
+      category: $('#g-category').value.trim(),
       type: draft.type,
       target,
       unit: $('#g-unit').value.trim(),
@@ -186,15 +203,23 @@ export function openEditor(goal = null) {
       $('#g-delete').hidden = false;
       $('#g-confirm').hidden = true;
     });
+    // After a delete, an "Undo" button stays on screen for a few seconds.
+    const offerUndo = (message) => toast(message, {
+      action: 'Undo',
+      duration: 7000,
+      onAction: () => {
+        if (undoRemoveGoal()) toast('Goal is back');
+      },
+    });
     $('#g-archive').addEventListener('click', () => {
       closeSheet();
       removeGoal(goal.id, true);
-      toast('Goal removed, past days kept');
+      offerUndo('Goal removed, past days kept');
     });
     $('#g-wipe').addEventListener('click', () => {
       closeSheet();
       removeGoal(goal.id, false);
-      toast('Goal deleted');
+      offerUndo('Goal deleted');
     });
   }
 

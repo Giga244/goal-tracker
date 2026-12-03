@@ -1,12 +1,13 @@
 // The main screen: the goals of one day (today by default) and the daily score.
 
-import { getState, setValue, lastValueChange } from '../store.js';
+import { getState, setValue, setDayNote, lastValueChange } from '../store.js';
 import { todayKey, addDays, longDate, weekdayName } from '../dates.js';
-import { goalsForDay, dayScore, valueOf, isDone, progress, streaks } from '../logic.js';
-import { esc, fmt, icons, parseNum } from '../util.js';
+import { goalsForDay, dayScore, valueOf, isDone, progress, streaks, groupByCategory, backupIsOld } from '../logic.js';
+import { esc, fmt, icons, parseNum, MOODS } from '../util.js';
 import { openEditor } from '../editor.js';
 import { celebrate } from '../confetti.js';
-import { startSync, isSyncPending, openPasteSheet } from '../steps.js';
+import { startSync, isSyncPending, openPasteSheet, syncedText } from '../steps.js';
+import { saveBackup } from '../backup.js';
 
 const RING_LENGTH = 2 * Math.PI * 52;
 
@@ -64,7 +65,10 @@ function numberRow(goal, value, today) {
       </div>
       <div class="bar"><i style="width:${progress(goal, value) * 100}%"></i></div>
       <div class="num-foot">
-        <span class="num-now">${fmt(value)} / ${fmt(goal.target)} ${esc(goal.unit)}</span>
+        <span class="num-info">
+          <span class="num-now">${fmt(value)} / ${fmt(goal.target)} ${esc(goal.unit)}</span>
+          ${showSync && syncedText() ? `<span class="synced">${syncedText()}</span>` : ''}
+        </span>
         ${showSync ? (isSyncPending()
           ? '<button class="mini primary" data-paste>Paste steps</button>'
           : '<button class="mini" data-sync>Sync from Health</button>') : ''}
@@ -126,6 +130,10 @@ export function render(root) {
   }
 
   const goals = goalsForDay(state, day);
+  const groups = groupByCategory(goals);
+  const showCategories = groups.some((group) => group.name);
+  const rowFor = (g) => (g.type === 'number' ? numberRow : checkRow)(g, valueOf(state, g.id, day), today);
+  const dayNote = state.days[day] || { mood: 0, note: '' };
   const title = day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : weekdayName(day);
 
   root.innerHTML = `
@@ -159,13 +167,29 @@ export function render(root) {
       </div>
     </section>
 
+    ${backupIsOld(state.settings.lastBackup, today) ? `
+      <section class="notice">
+        <span>Save a backup so you never lose your goals</span>
+        <button class="mini primary" id="backup-now">Save now</button>
+      </section>` : ''}
+
     <section class="goals">
       ${goals.length
-        ? goals.map((g) => (g.type === 'number' ? numberRow : checkRow)(g, valueOf(state, g.id, day), today)).join('')
+        ? groups.map((group) => `
+            ${showCategories ? `<h2 class="category">${esc(group.name || 'Other')}</h2>` : ''}
+            ${group.goals.map(rowFor).join('')}`).join('')
         : '<p class="muted center pad">No goals are planned for this day.</p>'}
     </section>
 
-    <button class="btn ghost" id="add-goal">+ Add goal</button>`;
+    <button class="btn ghost" id="add-goal">+ Add goal</button>
+
+    <section class="card daynote">
+      <span class="label">Mood</span>
+      <div class="moods">
+        ${MOODS.map((emoji, i) => `<button type="button" data-mood="${i + 1}" class="${dayNote.mood === i + 1 ? 'on' : ''}" aria-label="Mood ${i + 1} of 5" aria-pressed="${dayNote.mood === i + 1}">${emoji}</button>`).join('')}
+      </div>
+      <textarea id="day-note" rows="3" maxlength="500" placeholder="${day === today ? 'How was today?' : 'How was this day?'}" aria-label="Note for this day">${esc(dayNote.note)}</textarea>
+    </section>`;
 
   justDoneId = null;
   paintScore();
@@ -186,6 +210,26 @@ export function render(root) {
     });
   }
   root.querySelector('#add-goal').addEventListener('click', () => openEditor());
+  const backupNow = root.querySelector('#backup-now');
+  if (backupNow) backupNow.addEventListener('click', saveBackup);
+
+  // Mood and note of the day. Saved as you tap and type, without redrawing the screen.
+  const moodButtons = root.querySelectorAll('.moods button');
+  moodButtons.forEach((b) => {
+    b.addEventListener('click', () => {
+      const picked = Number(b.dataset.mood);
+      const current = (getState().days[day] || {}).mood || 0;
+      const mood = current === picked ? 0 : picked;
+      setDayNote(day, { mood }, { silent: true });
+      moodButtons.forEach((other) => {
+        const on = Number(other.dataset.mood) === mood;
+        other.classList.toggle('on', on);
+        other.setAttribute('aria-pressed', on);
+      });
+    });
+  });
+  const noteBox = root.querySelector('#day-note');
+  noteBox.addEventListener('input', () => setDayNote(day, { note: noteBox.value }, { silent: true }));
 
   // Tick or untick a simple goal.
   root.querySelectorAll('.goal.check').forEach((row) => {

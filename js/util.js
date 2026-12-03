@@ -10,6 +10,12 @@ export function fmt(n) {
   return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
+// 8432 -> "8.4k", 950 -> "950" (for small chart labels)
+export function shortNumber(n) {
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(Math.round(n * 10) / 10);
+}
+
 // Reads a number the user typed. Accepts "7,5" and "7.5". Returns 0 for anything else.
 export function parseNum(text) {
   const n = parseFloat(String(text).replace(/\s/g, '').replace(',', '.'));
@@ -21,18 +27,35 @@ export function isIOS() {
 }
 
 let toastTimer = null;
-export function toast(message) {
+
+// A small message at the bottom of the screen.
+//   sub:      a second, smaller line
+//   action:   the text of a button (for example "Undo"); onAction runs when it is tapped
+export function toast(message, { sub = '', action = '', onAction = null, duration = 2600 } = {}) {
   let el = document.getElementById('toast');
   if (!el) {
     el = document.createElement('div');
     el.id = 'toast';
+    el.setAttribute('role', 'status');
     document.body.appendChild(el);
   }
-  el.textContent = message;
+  el.innerHTML = `
+    <span class="toast-text"><b>${esc(message)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
+    ${action ? `<button type="button">${esc(action)}</button>` : ''}`;
+  el.classList.toggle('has-action', !!action);
+  if (action) {
+    el.querySelector('button').addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      el.classList.remove('show');
+      if (onAction) onAction();
+    });
+  }
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), duration);
 }
+
+export const MOODS = ['😞', '😕', '😐', '🙂', '😄'];
 
 export const icons = {
   left: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',

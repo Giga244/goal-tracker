@@ -58,3 +58,12 @@ export function daysLabel(days) {
   if (days.length === 7) return 'Every day';
   return WEEK.filter((d) => days.includes(d.n)).map((d) => d.short).join(', ');
 }
+
+// How many days from day a to day b (b later gives a positive number).
+export function daysBetween(a, b) {
+  return Math.round((parseKey(b) - parseKey(a)) / 86400000);
+}
+
+export function shortWeekday(key) {
+  return parseKey(key).toLocaleDateString('en-GB', { weekday: 'short' });
+}

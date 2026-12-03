@@ -6,8 +6,8 @@
 //   2. The Shortcut reads today's steps from Health and copies the number.
 //   3. The user comes back to the app, which offers a "Paste steps" button.
 
-import { getState, setValue, refresh } from './store.js';
-import { todayKey } from './dates.js';
+import { getState, setValue, setSetting, refresh } from './store.js';
+import { todayKey, keyOf } from './dates.js';
 import { parseSteps } from './logic.js';
 import { openSheet, closeSheet } from './sheet.js';
 import { esc, fmt, icons, isIOS, toast } from './util.js';
@@ -46,8 +46,18 @@ function saveSteps(n) {
   if (!goal) return;
   clearPending();
   closeSheet();
-  setValue(todayKey(), goal.id, n);
+  setSetting('stepsSyncedAt', Date.now(), { silent: true });
   toast(`Steps updated: ${fmt(n)}`);
+  setValue(todayKey(), goal.id, n); // may start the celebration, which then replaces the message above
+}
+
+// "Last synced at 18:30" for the steps goal, or an empty text when steps were never synced.
+export function syncedText() {
+  const at = getState().settings.stepsSyncedAt;
+  if (!at) return '';
+  const when = new Date(at);
+  if (keyOf(when) !== todayKey()) return 'Not synced yet today';
+  return `Last synced at ${when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 export function openPasteSheet(notIphone = false) {

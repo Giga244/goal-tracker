@@ -1,11 +1,12 @@
 // The celebration shown when every goal of the day is done.
 
 import { toast } from './util.js';
+import { randomLine } from './motivation.js';
 
 const COLORS = ['#5ee6a8', '#38c9d6', '#ffc857', '#ff7ab6', '#8f9bff', '#ffffff'];
 
 export function celebrate() {
-  toast('All goals done! 🎉');
+  toast('All goals done! 🎉', { sub: randomLine(), duration: 4500 });
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const canvas = document.getElementById('confetti');

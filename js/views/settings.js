@@ -1,41 +1,17 @@
 // Settings: the list of goals (edit, reorder), steps setup, and backup.
 
-import { getState, moveGoal, setSetting, exportText, importText, readBackup } from '../store.js';
+import { getState, moveGoal, setSetting, importText, readBackup } from '../store.js';
 import { todayKey, daysLabel, parseKey } from '../dates.js';
-import { esc, fmt, icons, isIOS, toast } from '../util.js';
+import { esc, fmt, icons, toast } from '../util.js';
+import { backupIsOld } from '../logic.js';
+import { saveBackup } from '../backup.js';
 import { openEditor } from '../editor.js';
 import { openSheet, closeSheet } from '../sheet.js';
 import { stepsGoal, startSync } from '../steps.js';
 
 function goalSummary(goal) {
   const type = goal.type === 'number' ? `Target ${fmt(goal.target)}${goal.unit ? ' ' + esc(goal.unit) : ''}` : 'Done / not done';
-  return `${type} · ${daysLabel(goal.days)}${goal.isSteps ? ' · Health sync' : ''}`;
-}
-
-async function saveBackup() {
-  const name = `goal-tracker-backup-${todayKey()}.json`;
-  const file = new File([exportText()], name, { type: 'application/json' });
-
-  // On the iPhone the share sheet is the reliable way to save a file ("Save to Files").
-  if (isIOS() && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: name });
-      setSetting('lastBackup', todayKey());
-      toast('Backup saved');
-    } catch (err) {
-      if (err.name !== 'AbortError') toast('Could not save the backup');
-    }
-    return;
-  }
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-  setSetting('lastBackup', todayKey());
-  toast('Backup saved to your downloads');
+  return `${goal.category ? esc(goal.category) + ' · ' : ''}${type} · ${daysLabel(goal.days)}${goal.isSteps ? ' · Health sync' : ''}`;
 }
 
 function restoreBackup(text) {
@@ -132,15 +108,17 @@ export function render(root) {
     <h2 class="section">Backup</h2>
     <section class="card pad">
       <p class="muted">Your goals are saved only on this device. Save a backup file now and then, and before you change phones.</p>
+      <p class="warning"><b>Deleting the app icon from your Home Screen deletes all your goals.</b> Save a backup first.</p>
+      <p class="tip"><b>Tip:</b> save your backups to iCloud Drive, so they are safe even if you lose your phone. After “Save backup”, choose <b>Save to Files</b>, then <b>iCloud Drive</b>.</p>
       <div class="btn-row">
         <button class="btn" id="backup-save">Save backup</button>
         <button class="btn" id="backup-restore">Restore backup</button>
       </div>
       <input type="file" id="backup-file" accept=".json,application/json" hidden>
-      <p class="hint">${lastBackup ? `Last backup: ${lastBackup}` : 'No backup saved yet.'}</p>
+      <p class="backup-date ${backupIsOld(state.settings.lastBackup, todayKey()) ? 'old' : 'fresh'}">${lastBackup ? `Last backup: ${lastBackup}` : 'No backup saved yet.'}</p>
     </section>
 
-    <p class="about">Goal Tracker by flip.ya · version 1.0</p>`;
+    <p class="about">Goal Tracker by flip.ya · version 1.1</p>`;
 
   root.querySelectorAll('[data-edit]').forEach((b) =>
     b.addEventListener('click', () => openEditor(getState().goals.find((g) => g.id === b.dataset.edit))));

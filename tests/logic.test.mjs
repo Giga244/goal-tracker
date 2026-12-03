@@ -112,3 +112,124 @@ test('reading copied steps', () => {
   assert.equal(parseSteps(''), null);
   assert.equal(parseSteps('99999999'), null);
 });
+
+// ---------- version 1.1: backup reminder, categories, heatmap, perfect days, steps chart ----------
+
+import { backupIsOld, groupByCategory, categoriesOf, heatLevel, perfectDays, lastDays } from '../js/logic.js';
+import { daysBetween } from '../js/dates.js';
+import { blank, normalize } from '../js/schema.js';
+import { LINES, randomLine } from '../js/motivation.js';
+
+test('days between two dates', () => {
+  assert.equal(daysBetween('2026-11-27', '2026-12-04'), 7);
+  assert.equal(daysBetween('2026-12-04', '2026-12-04'), 0);
+  assert.equal(daysBetween('2026-03-28', '2026-03-30'), 2); // across a clock change
+});
+
+test('backup reminder: shown when there is no backup or it is older than 7 days', () => {
+  assert.equal(backupIsOld(null, '2026-12-04'), true);
+  assert.equal(backupIsOld('2026-12-04', '2026-12-04'), false);
+  assert.equal(backupIsOld('2026-11-27', '2026-12-04'), false); // exactly 7 days
+  assert.equal(backupIsOld('2026-11-26', '2026-12-04'), true);  // 8 days
+  assert.equal(backupIsOld('rubbish', '2026-12-04'), true);
+});
+
+test('categories: goals are grouped in the order categories first appear, the rest last', () => {
+  const goals = [
+    goal({ id: '1', category: 'Health' }),
+    goal({ id: '2' }),
+    goal({ id: '3', category: 'Trading' }),
+    goal({ id: '4', category: 'health ' }), // same category, typed a little differently
+  ];
+  const groups = groupByCategory(goals);
+  assert.deepEqual(groups.map((g) => g.name), ['Health', 'Trading', '']);
+  assert.deepEqual(groups.map((g) => g.goals.map((x) => x.id)), [['1', '4'], ['3'], ['2']]);
+  assert.deepEqual(categoriesOf(goals), ['Health', 'Trading']);
+});
+
+test('categories: with no categories there is one group without a name', () => {
+  const groups = groupByCategory([goal({ id: '1' }), goal({ id: '2' })]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].name, '');
+});
+
+test('calendar colour goes from 0 (nothing) to 4 (everything)', () => {
+  assert.equal(heatLevel(0, 0), null);
+  assert.equal(heatLevel(0, 4), 0);
+  assert.equal(heatLevel(1, 4), 1);
+  assert.equal(heatLevel(2, 4), 2);
+  assert.equal(heatLevel(3, 4), 3);
+  assert.equal(heatLevel(4, 4), 4);
+  assert.equal(heatLevel(1, 1), 4);
+});
+
+test('perfect days: count and current run', () => {
+  const state = {
+    goals: [goal({ createdAt: '2026-11-28' }), goal({ id: 'b', createdAt: '2026-11-28' })],
+    log: {
+      '2026-11-28': { a: 1, b: 1 }, // perfect
+      '2026-11-29': { a: 1 },       // not perfect
+      '2026-11-30': { a: 1, b: 1 }, // perfect
+      '2026-12-01': { a: 1, b: 1 }, // perfect
+    },
+  };
+  assert.deepEqual(perfectDays(state, '2026-12-01'), { count: 3, streak: 2 });
+  // the next day is still open: the run is kept
+  assert.deepEqual(perfectDays(state, '2026-12-02'), { count: 3, streak: 2 });
+  // one day later, the missed day breaks the run
+  assert.deepEqual(perfectDays(state, '2026-12-03'), { count: 3, streak: 0 });
+  assert.deepEqual(perfectDays({ goals: [], log: {} }, '2026-12-03'), { count: 0, streak: 0 });
+});
+
+test('last 7 days of a goal, oldest first', () => {
+  const state = { goals: [goal()], log: { '2026-12-03': { a: 8000 }, '2026-11-27': { a: 500 } } };
+  const days = lastDays(state, 'a', '2026-12-03', 7);
+  assert.equal(days.length, 7);
+  assert.deepEqual(days[0], { day: '2026-11-27', value: 500 });
+  assert.deepEqual(days[6], { day: '2026-12-03', value: 8000 });
+  assert.equal(days[3].value, 0);
+});
+
+test('motivation always includes "Never give up"', () => {
+  assert.ok(LINES.includes('Never give up'));
+  assert.equal(randomLine(() => 0), 'Never give up');
+  assert.ok(LINES.includes(randomLine(() => 0.999999)));
+});
+
+test('data saved by the first version of the app still loads, with nothing lost', () => {
+  const old = {
+    version: 1,
+    goals: [
+      { id: 'g1', name: 'ვარჯიში', emoji: '🏋️', type: 'check', target: 1, unit: '', days: [1, 2, 3, 4, 5], createdAt: '2026-12-01', archivedAt: null, isSteps: false },
+      { id: 'g2', name: 'Steps', emoji: '👟', type: 'number', target: 10000, unit: 'steps', days: [0, 1, 2, 3, 4, 5, 6], createdAt: '2026-12-01', archivedAt: null, isSteps: true },
+    ],
+    log: { '2026-12-02': { g1: 1, g2: 8432 }, '2026-12-03': { g2: 10250 } },
+    settings: { shortcutName: 'Goal Steps', lastBackup: null },
+  };
+  const loaded = normalize(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual(loaded.log, old.log);
+  assert.equal(loaded.goals.length, 2);
+  for (const [i, g] of old.goals.entries()) assert.deepEqual(loaded.goals[i], { ...g, category: '' });
+  assert.deepEqual(loaded.days, {});
+  assert.deepEqual(loaded.settings, { shortcutName: 'Goal Steps', lastBackup: null, stepsSyncedAt: null });
+});
+
+test('new data (categories, mood, notes, sync time) survives a save and load', () => {
+  const data = blank();
+  data.goals.push({ id: 'g1', name: 'A', emoji: '', category: 'Health', type: 'check', target: 1, unit: '', days: [1], createdAt: '2026-12-01', archivedAt: null, isSteps: false });
+  data.log['2026-12-03'] = { g1: 1 };
+  data.days['2026-12-03'] = { mood: 4, note: 'კარგი დღე' };
+  data.settings.lastBackup = '2026-12-02';
+  data.settings.stepsSyncedAt = 1796000000000;
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(data))), data);
+});
+
+test('broken mood and note values are dropped, not kept', () => {
+  const loaded = normalize({ goals: [], days: { '2026-12-03': { mood: 9, note: '' }, 'bad-key': { mood: 3, note: 'x' }, '2026-12-02': { mood: 2 } } });
+  assert.deepEqual(loaded.days, { '2026-12-02': { mood: 2, note: '' } });
+});
+
+test('a file that is not a backup is refused', () => {
+  assert.throws(() => normalize({ foo: 1 }), /not a Goal Tracker backup/);
+  assert.throws(() => normalize(null), /not a Goal Tracker backup/);
+});

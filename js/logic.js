@@ -1,7 +1,7 @@
 // The rules of the app, with no screen code: which goals belong to a day,
 // when a goal counts as done, scores, streaks and statistics.
 
-import { addDays, weekday } from './dates.js';
+import { addDays, weekday, isKey, daysBetween } from './dates.js';
 
 // Is this goal planned for this day?
 export function isScheduled(goal, day) {
@@ -97,4 +97,80 @@ export function parseSteps(text) {
   }
   const n = Math.round(parseFloat(s));
   return Number.isFinite(n) && n >= 0 && n < 1000000 ? n : null;
+}
+
+// A backup is "old" when there is none, or the last one is more than 7 days ago.
+export function backupIsOld(lastBackup, today) {
+  if (!isKey(lastBackup)) return true;
+  return daysBetween(lastBackup, today) > 7;
+}
+
+// Goals grouped under their category, in the order the categories first appear.
+// Goals without a category come last, in a group with an empty name.
+export function groupByCategory(goals) {
+  const groups = [];
+  const byKey = new Map();
+  const rest = [];
+  for (const goal of goals) {
+    const name = (goal.category || '').trim();
+    if (!name) {
+      rest.push(goal);
+      continue;
+    }
+    const key = name.toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, { name, goals: [] });
+      groups.push(byKey.get(key));
+    }
+    byKey.get(key).goals.push(goal);
+  }
+  if (rest.length) groups.push({ name: '', goals: rest });
+  return groups;
+}
+
+// The category names in use, for quick picking in the goal form.
+export function categoriesOf(goals) {
+  return groupByCategory(goals.filter((g) => !g.archivedAt)).map((g) => g.name).filter(Boolean);
+}
+
+// Calendar colour for a day: null = no goals that day, 0 = nothing done ... 4 = everything done.
+export function heatLevel(done, total) {
+  if (!total) return null;
+  if (done >= total) return 4;
+  const part = done / total;
+  if (part === 0) return 0;
+  if (part < 0.34) return 1;
+  if (part < 0.67) return 2;
+  return 3;
+}
+
+// Perfect days are days where every goal of the day was done.
+// count = how many ever; streak = how many in a row up to now (an unfinished today does not break it).
+export function perfectDays(state, today) {
+  const starts = [...state.goals.map((g) => g.createdAt), ...Object.keys(state.log)];
+  if (!starts.length) return { count: 0, streak: 0 };
+  const first = starts.reduce((a, b) => (a < b ? a : b));
+  let count = 0;
+  let streak = 0;
+  for (let day = first; day <= today; day = addDays(day, 1)) {
+    const score = dayScore(state, day);
+    if (!score.total) continue;
+    if (score.done === score.total) {
+      count += 1;
+      streak += 1;
+    } else if (day !== today) {
+      streak = 0;
+    }
+  }
+  return { count, streak };
+}
+
+// The values of one goal for the last n days, oldest first.
+export function lastDays(state, goalId, today, n) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const day = addDays(today, -i);
+    out.push({ day, value: valueOf(state, goalId, day) });
+  }
+  return out;
 }

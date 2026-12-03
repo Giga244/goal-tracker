@@ -1,18 +1,21 @@
 // Offline mode: keeps a copy of the app's files on the device.
 // When you change any file of the app, raise the number in CACHE so phones pick up the new version.
 
-const CACHE = 'goal-tracker-v1';
+const CACHE = 'goal-tracker-v2';
 const FILES = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/style.css',
   'js/app.js',
+  'js/backup.js',
   'js/confetti.js',
   'js/dates.js',
   'js/editor.js',
   'js/logic.js',
+  'js/motivation.js',
   'js/nav.js',
+  'js/schema.js',
   'js/sheet.js',
   'js/steps.js',
   'js/store.js',
@@ -27,7 +30,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

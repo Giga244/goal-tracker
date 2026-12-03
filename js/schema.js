@@ -1,0 +1,80 @@
+// The shape of the saved data, and the check that makes old or imported data safe to use.
+//
+//   goals:    [{ id, name, emoji, category, type: 'check' | 'number', target, unit, days: [0-6],
+//                createdAt, archivedAt, isSteps }]
+//   log:      { '2026-12-03': { goalId: value } }   (check goals store 1, number goals the number)
+//   days:     { '2026-12-03': { mood: 1-5 or 0, note: 'text' } }
+//   settings: { shortcutName, lastBackup, stepsSyncedAt }
+//
+// Anything missing is filled in, so data saved by an older version of the app still loads.
+
+import { isKey, todayKey } from './dates.js';
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+export function blank() {
+  return {
+    version: 1,
+    goals: [],
+    log: {},
+    days: {},
+    settings: { shortcutName: 'Goal Steps', lastBackup: null, stepsSyncedAt: null },
+  };
+}
+
+export function normalize(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.goals)) {
+    throw new Error('This file is not a Goal Tracker backup.');
+  }
+  const out = blank();
+  const seen = new Set();
+
+  for (const g of data.goals) {
+    if (!g || typeof g.id !== 'string' || typeof g.name !== 'string' || seen.has(g.id)) continue;
+    seen.add(g.id);
+    const type = g.type === 'number' ? 'number' : 'check';
+    const days = Array.isArray(g.days) ? ALL_DAYS.filter((d) => g.days.includes(d)) : [];
+    out.goals.push({
+      id: g.id,
+      name: g.name.slice(0, 80),
+      emoji: typeof g.emoji === 'string' ? g.emoji.slice(0, 16) : '',
+      category: typeof g.category === 'string' ? g.category.trim().slice(0, 30) : '',
+      type,
+      target: type === 'number' && Number(g.target) > 0 ? Number(g.target) : 1,
+      unit: typeof g.unit === 'string' ? g.unit.slice(0, 20) : '',
+      days: days.length ? days : [...ALL_DAYS],
+      createdAt: isKey(g.createdAt) ? g.createdAt : todayKey(),
+      archivedAt: isKey(g.archivedAt) ? g.archivedAt : null,
+      isSteps: type === 'number' && !!g.isSteps,
+    });
+  }
+
+  if (data.log && typeof data.log === 'object') {
+    for (const [day, entry] of Object.entries(data.log)) {
+      if (!isKey(day) || !entry || typeof entry !== 'object') continue;
+      const clean = {};
+      for (const [id, value] of Object.entries(entry)) {
+        const n = Number(value);
+        if (seen.has(id) && Number.isFinite(n) && n > 0) clean[id] = n;
+      }
+      if (Object.keys(clean).length) out.log[day] = clean;
+    }
+  }
+
+  if (data.days && typeof data.days === 'object') {
+    for (const [day, entry] of Object.entries(data.days)) {
+      if (!isKey(day) || !entry || typeof entry !== 'object') continue;
+      const mood = [1, 2, 3, 4, 5].includes(entry.mood) ? entry.mood : 0;
+      const note = typeof entry.note === 'string' ? entry.note.slice(0, 500) : '';
+      if (mood || note.trim()) out.days[day] = { mood, note };
+    }
+  }
+
+  if (data.settings && typeof data.settings === 'object') {
+    const s = data.settings;
+    if (typeof s.shortcutName === 'string' && s.shortcutName.trim()) out.settings.shortcutName = s.shortcutName.trim().slice(0, 60);
+    if (isKey(s.lastBackup)) out.settings.lastBackup = s.lastBackup;
+    if (Number.isFinite(s.stepsSyncedAt) && s.stepsSyncedAt > 0) out.settings.stepsSyncedAt = s.stepsSyncedAt;
+  }
+  return out;
+}
