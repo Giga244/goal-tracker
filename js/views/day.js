@@ -1,8 +1,11 @@
 // The main screen: the goals of one day (today by default) and the daily score.
 
 import { getState, setValue, setDayNote, lastValueChange } from '../store.js';
-import { todayKey, addDays, longDate, weekdayName } from '../dates.js';
-import { goalsForDay, dayScore, valueOf, isDone, progress, streaks, groupByCategory, backupIsOld } from '../logic.js';
+import { todayKey, addDays, longDate, weekdayName, weekStart } from '../dates.js';
+import {
+  goalsForDay, dayScore, valueOf, isDone, progress, streaks, groupByCategory, backupIsOld,
+  isWeekly, weekCount, weekMet, doneOn,
+} from '../logic.js';
 import { esc, fmt, icons, parseNum, MOODS } from '../util.js';
 import { openEditor } from '../editor.js';
 import { celebrate } from '../confetti.js';
@@ -23,13 +26,90 @@ export function setDay(key) {
   followToday = key === todayKey();
 }
 
+// A weekly goal counts its streak in weeks, the others in days.
 function streakText(goal, today) {
   const { current, best } = streaks(getState(), goal, today);
+  const unit = isWeekly(goal) ? 'week' : 'day';
   if (current > 0) {
-    const days = current === 1 ? '1 day' : `${current} days`;
-    return `🔥 ${days}${best > current ? ` · best ${best}` : ''}`;
+    return `🔥 ${current} ${unit}${current === 1 ? '' : 's'}${best > current ? ` · best ${best}` : ''}`;
   }
-  return best > 0 ? `Best streak: ${best}` : '';
+  if (!best) return '';
+  return isWeekly(goal) ? `Best streak: ${best} ${best === 1 ? 'week' : 'weeks'}` : `Best streak: ${best}`;
+}
+
+// The small line under a goal's name: "2/4 this week" for a weekly goal, then the streak.
+function subText(goal, today) {
+  const parts = [];
+  if (isWeekly(goal)) {
+    const count = weekCount(getState(), goal, day);
+    const which = weekStart(day) === weekStart(today) ? 'this week' : 'that week';
+    parts.push(`${count}/${goal.perWeek} ${which}${count >= goal.perWeek ? ' ✓' : ''}`);
+  }
+  const streak = streakText(goal, today);
+  if (streak) parts.push(streak);
+  return parts.join(' · ');
+}
+
+// "done" = counts as done on this day; "rest" = a weekly goal that has reached its number
+// for the week and is not ticked on this day itself.
+function rowClasses(goal, value) {
+  const ticked = isDone(goal, value);
+  const done = ticked || weekMet(getState(), goal, day);
+  return `${done ? 'done' : ''} ${done && !ticked ? 'rest' : ''} ${justDoneId === goal.id ? 'pop' : ''}`;
+}
+
+function editButton(goal) {
+  if (goal.archivedAt) return '';
+  return `<button class="edit-btn" data-edit aria-label="Edit ${esc(goal.name)}">${icons.edit}</button>`;
+}
+
+// Pressing and holding a goal for half a second opens its edit screen.
+// The tap that ends the hold must not also tick the goal or close the edit screen.
+function swallowNextClick() {
+  const stop = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    cleanUp();
+  };
+  const release = () => setTimeout(cleanUp, 350);
+  function cleanUp() {
+    document.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+  }
+  document.addEventListener('click', stop, true);
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+}
+
+function onHold(row, action) {
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = null;
+  };
+  row.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || e.target.closest('input, button')) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      swallowNextClick();
+      action();
+    }, 500);
+  });
+  row.addEventListener('pointermove', (e) => {
+    if (timer && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cancel();
+  });
+  row.addEventListener('pointerup', cancel);
+  row.addEventListener('pointercancel', cancel);
+  row.addEventListener('pointerleave', cancel);
+  row.addEventListener('contextmenu', (e) => {
+    if (!e.target.closest('input')) e.preventDefault();
+  });
 }
 
 function emojiSpan(goal) {
@@ -37,28 +117,27 @@ function emojiSpan(goal) {
 }
 
 function checkRow(goal, value, today) {
-  const done = isDone(goal, value);
   return `
-    <button class="goal check ${done ? 'done' : ''} ${justDoneId === goal.id ? 'pop' : ''}" data-id="${goal.id}" aria-pressed="${done}">
+    <div class="goal check ${rowClasses(goal, value)}" data-id="${goal.id}" role="button" tabindex="0" aria-pressed="${isDone(goal, value)}">
       ${emojiSpan(goal)}
       <span class="g-main">
         <span class="g-name">${esc(goal.name)}</span>
-        <span class="g-sub">${streakText(goal, today)}</span>
+        <span class="g-sub">${subText(goal, today)}</span>
       </span>
+      ${editButton(goal)}
       <span class="box">${icons.check}</span>
-    </button>`;
+    </div>`;
 }
 
 function numberRow(goal, value, today) {
-  const done = isDone(goal, value);
   const showSync = goal.isSteps && day === today;
   return `
-    <div class="goal number ${done ? 'done' : ''} ${justDoneId === goal.id ? 'pop' : ''}" data-id="${goal.id}">
+    <div class="goal number ${rowClasses(goal, value)}" data-id="${goal.id}">
       <div class="goal-line">
         ${emojiSpan(goal)}
         <div class="g-main">
           <span class="g-name">${esc(goal.name)}</span>
-          <span class="g-sub">${streakText(goal, today)}</span>
+          <span class="g-sub">${subText(goal, today)}</span>
         </div>
         ${goal.target <= 30 ? '<button class="plus" data-plus aria-label="Add one">+1</button>' : ''}
         <input class="num-input" type="text" inputmode="decimal" placeholder="0" value="${value || ''}" aria-label="${esc(goal.name)}">
@@ -69,15 +148,18 @@ function numberRow(goal, value, today) {
           <span class="num-now">${fmt(value)} / ${fmt(goal.target)} ${esc(goal.unit)}</span>
           ${showSync && syncedText() ? `<span class="synced">${syncedText()}</span>` : ''}
         </span>
-        ${showSync ? (isSyncPending()
-          ? '<button class="mini primary" data-paste>Paste steps</button>'
-          : '<button class="mini" data-sync>Sync from Health</button>') : ''}
+        <span class="foot-actions">
+          ${showSync ? (isSyncPending()
+            ? '<button class="mini primary" data-paste>Paste steps</button>'
+            : '<button class="mini" data-sync>Sync from Health</button>') : ''}
+          ${editButton(goal)}
+        </span>
       </div>
     </div>`;
 }
 
-function scoreMessage(score) {
-  if (!score.total) return 'No goals for this day';
+function scoreMessage(score, shown) {
+  if (!score.total) return shown ? 'Only weekly goals. Nothing is due.' : 'No goals for this day';
   if (score.done === score.total) return 'All done. Great day!';
   if (score.done === 0) return score.total === 1 ? '1 goal to do' : `${score.total} goals to do`;
   return `${score.total - score.done} to go`;
@@ -90,7 +172,7 @@ function paintScore() {
   const allDone = score.total > 0 && score.done === score.total;
 
   rootEl.querySelector('#score-big').textContent = `${score.done}/${score.total}`;
-  rootEl.querySelector('#score-sub').textContent = scoreMessage(score);
+  rootEl.querySelector('#score-sub').textContent = scoreMessage(score, goalsForDay(getState(), day).length);
   rootEl.querySelector('#ring-pct').textContent = `${Math.round(fraction * 100)}%`;
   rootEl.querySelector('.score').classList.toggle('complete', allDone);
 
@@ -231,13 +313,30 @@ export function render(root) {
   const noteBox = root.querySelector('#day-note');
   noteBox.addEventListener('input', () => setDayNote(day, { note: noteBox.value }, { silent: true }));
 
+  // Every goal: the pencil, or pressing and holding the goal, opens its edit screen.
+  root.querySelectorAll('.goal').forEach((row) => {
+    const goal = getState().goals.find((g) => g.id === row.dataset.id);
+    if (!goal || goal.archivedAt) return;
+    row.querySelector('[data-edit]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openEditor(goal);
+    });
+    onHold(row, () => openEditor(goal));
+  });
+
   // Tick or untick a simple goal.
   root.querySelectorAll('.goal.check').forEach((row) => {
-    row.addEventListener('click', () => {
+    const toggle = () => {
       const goal = getState().goals.find((g) => g.id === row.dataset.id);
       const wasDone = isDone(goal, valueOf(getState(), goal.id, day));
       justDoneId = wasDone ? null : goal.id;
       setValue(day, goal.id, wasDone ? 0 : 1);
+    };
+    row.addEventListener('click', toggle);
+    row.addEventListener('keydown', (e) => {
+      if (e.target !== row || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      toggle();
     });
   });
 
@@ -254,12 +353,13 @@ export function render(root) {
       const value = parseNum(input.value);
       const wasDone = row.classList.contains('done');
       setValue(day, goal.id, value, { silent: true });
-      const done = isDone(goal, value);
+      const done = doneOn(getState(), goal, day);
       row.classList.toggle('done', done);
+      row.classList.toggle('rest', done && !isDone(goal, value));
       row.classList.toggle('pop', done && !wasDone);
       row.querySelector('.bar i').style.width = `${progress(goal, value) * 100}%`;
       row.querySelector('.num-now').textContent = `${fmt(value)} / ${fmt(goal.target)} ${goal.unit}`;
-      row.querySelector('.g-sub').textContent = streakText(goal, todayKey());
+      row.querySelector('.g-sub').textContent = subText(goal, todayKey());
       paintScore();
     });
 

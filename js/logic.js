@@ -1,13 +1,24 @@
 // The rules of the app, with no screen code: which goals belong to a day,
 // when a goal counts as done, scores, streaks and statistics.
 
-import { addDays, weekday, isKey, daysBetween } from './dates.js';
+import { addDays, weekday, weekStart, isKey, daysBetween, daysLabel } from './dates.js';
 
-// Is this goal planned for this day?
+// A "times per week" goal has perWeek set to 1-7. Other goals have fixed weekdays.
+export function isWeekly(goal) {
+  return goal.perWeek > 0;
+}
+
+// Is this goal shown on this day? Weekly goals are shown every day.
 export function isScheduled(goal, day) {
   if (day < goal.createdAt) return false;
   if (goal.archivedAt && day >= goal.archivedAt) return false;
-  return goal.days.includes(weekday(day));
+  return isWeekly(goal) || goal.days.includes(weekday(day));
+}
+
+// "Mon, Wed, Fri", "Every day" or "4 times a week".
+export function scheduleLabel(goal) {
+  if (!isWeekly(goal)) return daysLabel(goal.days);
+  return goal.perWeek === 1 ? 'Once a week' : `${goal.perWeek} times a week`;
 }
 
 export function valueOf(state, goalId, day) {
@@ -35,18 +46,64 @@ export function goalsForDay(state, day) {
   return state.goals.filter((g) => isScheduled(g, day) || hasEntry(state, g.id, day));
 }
 
+// How many days the goal was done in the week of "day", from Monday up to and including "day".
+export function weekCount(state, goal, day) {
+  let count = 0;
+  for (let d = weekStart(day); d <= day; d = addDays(d, 1)) {
+    if (isDone(goal, valueOf(state, goal.id, d))) count += 1;
+  }
+  return count;
+}
+
+// Has a weekly goal reached its number for the week by this day?
+export function weekMet(state, goal, day) {
+  return isWeekly(goal) && weekCount(state, goal, day) >= goal.perWeek;
+}
+
+// Does the goal count as done on this day? A weekly goal also counts as done
+// on every day after its number for the week has been reached.
+export function doneOn(state, goal, day) {
+  return isDone(goal, valueOf(state, goal.id, day)) || weekMet(state, goal, day);
+}
+
+// Is the goal part of the score of this day? A weekly goal is only counted on days
+// it was done, or once the week's number is reached, so a skipped day costs nothing.
+function countsOn(state, goal, day) {
+  return isWeekly(goal) ? doneOn(state, goal, day) : true;
+}
+
 export function dayScore(state, day) {
-  const goals = goalsForDay(state, day);
-  const done = goals.filter((g) => isDone(g, valueOf(state, g.id, day))).length;
+  const goals = goalsForDay(state, day).filter((g) => countsOn(state, g, day));
+  const done = goals.filter((g) => doneOn(state, g, day)).length;
   return { done, total: goals.length };
+}
+
+// For a weekly goal: weeks in a row where the number was reached.
+// The week that is still running does not break the streak.
+function weekStreaks(state, goal, today, end) {
+  let run = 0;
+  let best = 0;
+  const thisWeek = weekStart(today);
+  for (let week = weekStart(goal.createdAt); week <= end; week = addDays(week, 7)) {
+    const sunday = addDays(week, 6);
+    if (weekCount(state, goal, sunday < end ? sunday : end) >= goal.perWeek) {
+      run += 1;
+      if (run > best) best = run;
+    } else if (week !== thisWeek) {
+      run = 0;
+    }
+  }
+  return { current: run, best };
 }
 
 // Days in a row a goal was done. Days when the goal is not planned are skipped,
 // and today does not break the streak while it is still open.
+// For a weekly goal the streak counts weeks, not days.
 export function streaks(state, goal, today) {
   let run = 0;
   let best = 0;
   const end = goal.archivedAt && goal.archivedAt <= today ? addDays(goal.archivedAt, -1) : today;
+  if (isWeekly(goal)) return weekStreaks(state, goal, today, end);
   for (let day = goal.createdAt; day <= end; day = addDays(day, 1)) {
     const done = isDone(goal, valueOf(state, goal.id, day));
     if (done) {
@@ -60,18 +117,24 @@ export function streaks(state, goal, today) {
 }
 
 // For each goal: on how many of its days in the range it was done. Best first.
+// A weekly goal is measured in times: how often it was done, out of how often it was
+// meant to be done in that many days (4 times a week over 7 days = 4 times).
+// "count" is the real number of times; "done" never goes above "total".
 export function rangeStats(state, from, to) {
   const rows = [];
   for (const goal of state.goals) {
-    let done = 0;
+    let count = 0;
     let total = 0;
     for (let day = from; day <= to; day = addDays(day, 1)) {
       const value = valueOf(state, goal.id, day);
       if (!isScheduled(goal, day) && !hasEntry(state, goal.id, day)) continue;
       total += 1;
-      if (isDone(goal, value)) done += 1;
+      if (isDone(goal, value)) count += 1;
     }
-    if (total > 0) rows.push({ goal, done, total, rate: done / total });
+    if (!total) continue;
+    if (isWeekly(goal)) total = Math.max(1, Math.round((goal.perWeek * total) / 7));
+    const done = Math.min(count, total);
+    rows.push({ goal, done, total, count, rate: done / total });
   }
   rows.sort((a, b) => b.rate - a.rate || b.done - a.done);
   return rows;

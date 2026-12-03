@@ -20,6 +20,8 @@ export function openEditor(goal = null) {
     type: goal ? goal.type : 'check',
     emoji: goal ? goal.emoji : '',
     days: goal ? [...goal.days] : [0, 1, 2, 3, 4, 5, 6],
+    mode: goal && goal.perWeek ? 'week' : 'days', // fixed weekdays, or "times per week"
+    perWeek: goal && goal.perWeek ? goal.perWeek : 3,
   };
   const categories = categoriesOf(getState().goals);
 
@@ -79,11 +81,23 @@ export function openEditor(goal = null) {
     </div>
 
     <div class="field">
-      <span class="label">Days</span>
-      <div class="days" id="g-days">
-        ${WEEK.map((d) => `<button type="button" data-day="${d.n}">${d.short}</button>`).join('')}
+      <span class="label">How often</span>
+      <div class="seg" id="g-mode">
+        <button type="button" data-mode="days">Fixed days</button>
+        <button type="button" data-mode="week">Times per week</button>
       </div>
-      <button type="button" class="link" id="g-everyday">Every day</button>
+      <div class="sub-field" id="days-fields">
+        <div class="days" id="g-days">
+          ${WEEK.map((d) => `<button type="button" data-day="${d.n}">${d.short}</button>`).join('')}
+        </div>
+        <button type="button" class="link" id="g-everyday">Every day</button>
+      </div>
+      <div class="sub-field" id="week-fields" hidden>
+        <div class="days" id="g-times">
+          ${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button type="button" data-times="${n}" aria-label="${n} times per week">${n}</button>`).join('')}
+        </div>
+        <p class="hint" id="g-times-hint"></p>
+      </div>
     </div>
 
     <p class="error" id="g-error" hidden></p>
@@ -105,6 +119,13 @@ export function openEditor(goal = null) {
   function paint() {
     sheet.querySelectorAll('#g-type button').forEach((b) => b.classList.toggle('on', b.dataset.type === draft.type));
     $('#number-fields').hidden = draft.type !== 'number';
+    sheet.querySelectorAll('#g-mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === draft.mode));
+    $('#days-fields').hidden = draft.mode !== 'days';
+    $('#week-fields').hidden = draft.mode !== 'week';
+    sheet.querySelectorAll('#g-times button').forEach((b) => b.classList.toggle('on', Number(b.dataset.times) === draft.perWeek));
+    $('#g-times-hint').textContent = draft.perWeek === 7
+      ? 'Every day of the week, Monday to Sunday.'
+      : `On any ${draft.perWeek === 1 ? 'day' : draft.perWeek + ' days'} you like, Monday to Sunday. Missing a day does not break your streak.`;
     sheet.querySelectorAll('#g-days button').forEach((b) => b.classList.toggle('on', draft.days.includes(Number(b.dataset.day))));
     sheet.querySelectorAll('.emoji-grid button').forEach((b) => b.classList.toggle('on', b.dataset.emoji === draft.emoji));
     $('#g-everyday').hidden = draft.days.length === 7;
@@ -115,6 +136,18 @@ export function openEditor(goal = null) {
       draft.type = b.dataset.type;
       paint();
       if (draft.type === 'number' && !$('#g-target').value) $('#g-target').focus();
+    }));
+
+  sheet.querySelectorAll('#g-mode button').forEach((b) =>
+    b.addEventListener('click', () => {
+      draft.mode = b.dataset.mode;
+      paint();
+    }));
+
+  sheet.querySelectorAll('#g-times button').forEach((b) =>
+    b.addEventListener('click', () => {
+      draft.perWeek = Number(b.dataset.times);
+      paint();
     }));
 
   sheet.querySelectorAll('#g-days button').forEach((b) =>
@@ -165,10 +198,11 @@ export function openEditor(goal = null) {
       $('#g-target').focus();
       return;
     }
-    if (!draft.days.length) {
+    if (draft.mode === 'days' && !draft.days.length) {
       showError('Please choose at least one day.');
       return;
     }
+    if (!draft.days.length) draft.days = [0, 1, 2, 3, 4, 5, 6];
     const fields = {
       name,
       emoji: draft.emoji,
@@ -177,6 +211,7 @@ export function openEditor(goal = null) {
       target,
       unit: $('#g-unit').value.trim(),
       days: [...draft.days].sort(),
+      perWeek: draft.mode === 'week' ? draft.perWeek : 0,
       isSteps: $('#g-steps').checked,
     };
     closeSheet();

@@ -5,7 +5,8 @@ A simple personal daily goals tracker. It runs in the browser, can be added to t
 ## What it does
 
 - Daily goals you write yourself: tick them off, or type a number toward a target.
-- Each goal can have an emoji, a category you write yourself, and its own weekdays.
+- Each goal can have an emoji, a category you write yourself, and either its own weekdays or "times per week" (for example 4 times a week, on any days).
+- A pencil on each goal, or pressing and holding the goal, opens its edit screen.
 - A mood and a short note for each day.
 - Daily score, streaks, perfect days, a calendar coloured by how much was done, and 7 / 30 day statistics.
 - Steps from Apple Health through an Apple Shortcut (or typed by hand).
@@ -49,7 +50,17 @@ node --test "tests/*.test.mjs"
 
 ## After changing the app
 
-Raise the number in `CACHE` at the top of `sw.js` (for example from `goal-tracker-v2` to `goal-tracker-v3`). Phones then pick up the new version the second time the app is opened.
+Raise the number in `CACHE` at the top of `sw.js` (for example from `goal-tracker-v3` to `goal-tracker-v4`). Phones then pick up the new version the second time the app is opened.
+
+## "Times per week" goals
+
+A goal can be set to a number of times per week (1 to 7) instead of fixed weekdays. Weeks run from Monday to Sunday.
+
+- It shows every day, with progress such as "2/4 this week".
+- Once the number is reached it counts as done for the rest of that week.
+- The daily score only counts it on days it was done, or after the week's number is reached. A skipped day costs nothing.
+- Its streak counts weeks in a row where the number was reached. The week still running never breaks it.
+- In Stats it is measured in times (for example "3 of 4 times" over 7 days).
 
 ## Steps from Apple Health
 

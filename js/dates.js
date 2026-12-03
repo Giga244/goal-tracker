@@ -31,6 +31,11 @@ export function weekday(key) {
   return parseKey(key).getDay();
 }
 
+// The Monday of the week a day is in. Weeks run from Monday to Sunday.
+export function weekStart(key) {
+  return addDays(key, -((weekday(key) + 6) % 7));
+}
+
 export function longDate(key) {
   return parseKey(key).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }

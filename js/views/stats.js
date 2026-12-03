@@ -3,7 +3,7 @@
 
 import { getState } from '../store.js';
 import { todayKey, addDays, shortWeekday } from '../dates.js';
-import { rangeStats, streaks, perfectDays, lastDays, isDone } from '../logic.js';
+import { rangeStats, streaks, perfectDays, lastDays, isDone, isWeekly, scheduleLabel } from '../logic.js';
 import { esc, fmt, shortNumber } from '../util.js';
 import { stepsGoal } from '../steps.js';
 
@@ -85,16 +85,17 @@ export function render(root) {
         <section class="card stat-list">
           ${rows.map((r) => {
             const s = streaks(state, r.goal, today);
+            const weekly = isWeekly(r.goal);
             return `
               <div class="stat-row">
                 <div class="stat-top">
-                  <span class="stat-name">${goalLabel(r.goal)}${r.goal.archivedAt ? ' <small>(removed)</small>' : ''}</span>
+                  <span class="stat-name">${goalLabel(r.goal)}${weekly ? ` <small>· ${scheduleLabel(r.goal).toLowerCase()}</small>` : ''}${r.goal.archivedAt ? ' <small>(removed)</small>' : ''}</span>
                   <span class="stat-pct">${Math.round(r.rate * 100)}%</span>
                 </div>
                 <div class="bar"><i style="width:${r.rate * 100}%"></i></div>
                 <div class="stat-foot">
-                  <span>${r.done} of ${r.total} days</span>
-                  ${r.goal.archivedAt ? '' : `<span>🔥 ${s.current} now · best ${s.best}</span>`}
+                  <span>${weekly ? `${r.count} of ${r.total} times` : `${r.done} of ${r.total} days`}</span>
+                  ${r.goal.archivedAt ? '' : `<span>🔥 ${s.current}${weekly ? (s.current === 1 ? ' week' : ' weeks') : ''} now · best ${s.best}</span>`}
                 </div>
               </div>`;
           }).join('')}

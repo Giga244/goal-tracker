@@ -1,4 +1,4 @@
-// Checks for the rules of the app. Run with:  node --test tests/
+// Checks for the rules of the app. Run with:  node --test "tests/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isScheduled, goalsForDay, dayScore, isDone, progress, streaks, rangeStats, parseSteps } from '../js/logic.js';
@@ -209,14 +209,14 @@ test('data saved by the first version of the app still loads, with nothing lost'
   const loaded = normalize(JSON.parse(JSON.stringify(old)));
   assert.deepEqual(loaded.log, old.log);
   assert.equal(loaded.goals.length, 2);
-  for (const [i, g] of old.goals.entries()) assert.deepEqual(loaded.goals[i], { ...g, category: '' });
+  for (const [i, g] of old.goals.entries()) assert.deepEqual(loaded.goals[i], { ...g, category: '', perWeek: 0 });
   assert.deepEqual(loaded.days, {});
   assert.deepEqual(loaded.settings, { shortcutName: 'Goal Steps', lastBackup: null, stepsSyncedAt: null });
 });
 
 test('new data (categories, mood, notes, sync time) survives a save and load', () => {
   const data = blank();
-  data.goals.push({ id: 'g1', name: 'A', emoji: '', category: 'Health', type: 'check', target: 1, unit: '', days: [1], createdAt: '2026-12-01', archivedAt: null, isSteps: false });
+  data.goals.push({ id: 'g1', name: 'A', emoji: '', category: 'Health', type: 'check', target: 1, unit: '', days: [1], perWeek: 0, createdAt: '2026-12-01', archivedAt: null, isSteps: false });
   data.log['2026-12-03'] = { g1: 1 };
   data.days['2026-12-03'] = { mood: 4, note: 'კარგი დღე' };
   data.settings.lastBackup = '2026-12-02';
@@ -232,4 +232,137 @@ test('broken mood and note values are dropped, not kept', () => {
 test('a file that is not a backup is refused', () => {
   assert.throws(() => normalize({ foo: 1 }), /not a Goal Tracker backup/);
   assert.throws(() => normalize(null), /not a Goal Tracker backup/);
+});
+
+// ---------- version 1.2: "times per week" goals ----------
+// In these checks: Monday 30 November 2026 to Sunday 6 December 2026 is one week.
+
+import { isWeekly, scheduleLabel, weekCount, weekMet, doneOn } from '../js/logic.js';
+import { weekStart } from '../js/dates.js';
+
+const weekly = (over = {}) => goal({ id: 'w', perWeek: 3, ...over });
+
+test('weeks start on Monday', () => {
+  assert.equal(weekStart('2026-12-03'), '2026-11-30'); // Thursday
+  assert.equal(weekStart('2026-11-30'), '2026-11-30'); // Monday itself
+  assert.equal(weekStart('2026-12-06'), '2026-11-30'); // Sunday
+  assert.equal(weekStart('2027-01-01'), '2026-12-28'); // across a new year
+});
+
+test('weekly goal: shown every day, whatever its old weekdays were', () => {
+  const g = weekly({ days: [1], createdAt: '2026-12-01' });
+  assert.equal(isWeekly(g), true);
+  assert.equal(isWeekly(goal()), false);
+  assert.equal(isScheduled(g, '2026-12-03'), true);
+  assert.equal(isScheduled(g, '2026-12-05'), true);
+  assert.equal(isScheduled(g, '2026-11-30'), false); // before it existed
+  assert.equal(scheduleLabel(g), '3 times a week');
+  assert.equal(scheduleLabel(weekly({ perWeek: 1 })), 'Once a week');
+  assert.equal(scheduleLabel(goal({ days: [1, 3] })), 'Mon, Wed');
+});
+
+test('weekly goal: progress counts from Monday, and it is done for the rest of the week once the number is reached', () => {
+  const g = weekly();
+  const state = { goals: [g], log: { '2026-11-30': { w: 1 }, '2026-12-01': { w: 1 }, '2026-12-03': { w: 1 } } };
+  assert.equal(weekCount(state, g, '2026-12-02'), 2); // Wednesday: 2/3
+  assert.equal(weekMet(state, g, '2026-12-02'), false);
+  assert.equal(doneOn(state, g, '2026-12-02'), false);
+  assert.equal(weekCount(state, g, '2026-12-03'), 3); // Thursday: 3/3
+  assert.equal(doneOn(state, g, '2026-12-04'), true); // Friday, nothing ticked, still done
+  assert.equal(doneOn(state, g, '2026-12-06'), true); // Sunday too
+  assert.equal(weekCount(state, g, '2026-12-07'), 0); // next Monday starts again
+  assert.equal(doneOn(state, g, '2026-12-07'), false);
+});
+
+test('weekly goal: a number goal counts a day only when its target is reached', () => {
+  const g = weekly({ type: 'number', target: 5, perWeek: 2 });
+  const state = { goals: [g], log: { '2026-11-30': { w: 5 }, '2026-12-01': { w: 3 }, '2026-12-02': { w: 6 } } };
+  assert.equal(weekCount(state, g, '2026-12-01'), 1);
+  assert.equal(weekCount(state, g, '2026-12-02'), 2);
+});
+
+test('daily score: a skipped day of a weekly goal does not count against the day', () => {
+  const state = {
+    goals: [goal(), weekly()],
+    log: {
+      '2026-11-30': { a: 1, w: 1 }, // Monday: both done
+      '2026-12-01': { w: 1 },       // Tuesday: weekly done, daily goal missed
+      '2026-12-02': { a: 1 },       // Wednesday: weekly skipped
+      '2026-12-03': { w: 1 },       // Thursday: third time, week reached
+      '2026-12-04': { a: 1 },       // Friday: weekly already reached
+    },
+  };
+  assert.deepEqual(dayScore(state, '2026-11-30'), { done: 2, total: 2 });
+  assert.deepEqual(dayScore(state, '2026-12-01'), { done: 1, total: 2 });
+  assert.deepEqual(dayScore(state, '2026-12-02'), { done: 1, total: 1 }); // weekly goal left out
+  assert.deepEqual(dayScore(state, '2026-12-03'), { done: 1, total: 2 });
+  assert.deepEqual(dayScore(state, '2026-12-04'), { done: 2, total: 2 }); // counted as done
+  assert.equal(goalsForDay(state, '2026-12-02').length, 2);               // but it is still on the screen
+});
+
+test('daily score: a day with only an untouched weekly goal has nothing to score', () => {
+  const state = { goals: [weekly()], log: {} };
+  assert.deepEqual(dayScore(state, '2026-12-03'), { done: 0, total: 0 });
+});
+
+test('perfect days: skipping a weekly goal for a day keeps the day perfect', () => {
+  const state = {
+    goals: [goal({ createdAt: '2026-11-30' }), weekly({ createdAt: '2026-11-30' })],
+    log: { '2026-11-30': { a: 1, w: 1 }, '2026-12-01': { a: 1 }, '2026-12-02': { a: 1 } },
+  };
+  assert.deepEqual(perfectDays(state, '2026-12-02'), { count: 3, streak: 3 });
+});
+
+test('weekly streak: counts weeks in a row, missing a day never breaks it', () => {
+  const g = weekly({ perWeek: 2, createdAt: '2026-11-09' });
+  const state = {
+    goals: [g],
+    log: {
+      '2026-11-10': { w: 1 }, '2026-11-14': { w: 1 }, // week of 9 Nov: 2 of 2
+      '2026-11-18': { w: 1 },                         // week of 16 Nov: 1 of 2, missed
+      '2026-11-23': { w: 1 }, '2026-11-29': { w: 1 }, // week of 23 Nov: 2 of 2
+      '2026-12-01': { w: 1 },                         // this week so far: 1 of 2
+    },
+  };
+  // Thursday: this week is still open, so last week's streak is kept.
+  assert.deepEqual(streaks(state, g, '2026-12-03'), { current: 1, best: 1 });
+  state.log['2026-12-03'] = { w: 1 };
+  assert.deepEqual(streaks(state, g, '2026-12-03'), { current: 2, best: 2 });
+});
+
+test('weekly streak: a finished week below the number breaks it', () => {
+  const g = weekly({ perWeek: 2, createdAt: '2026-11-23' });
+  const state = { goals: [g], log: { '2026-11-23': { w: 1 }, '2026-11-24': { w: 1 }, '2026-12-01': { w: 1 } } };
+  assert.equal(streaks(state, g, '2026-12-06').current, 1); // Sunday: the week is not over yet
+  assert.deepEqual(streaks(state, g, '2026-12-07'), { current: 0, best: 1 }); // Monday: it is
+});
+
+test('weekly streak: starting in the middle of a week is not held against you', () => {
+  const g = weekly({ perWeek: 4, createdAt: '2026-11-28' }); // a Saturday
+  const state = { goals: [g], log: {} };
+  for (const d of ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03']) state.log[d] = { w: 1 };
+  assert.deepEqual(streaks(state, g, '2026-12-03'), { current: 1, best: 1 });
+});
+
+test('range stats: a weekly goal is measured in times, not in days', () => {
+  const g = weekly({ perWeek: 4, createdAt: '2026-11-01' });
+  const state = { goals: [g], log: { '2026-11-28': { w: 1 }, '2026-11-30': { w: 1 }, '2026-12-02': { w: 1 } } };
+  let [row] = rangeStats(state, '2026-11-27', '2026-12-03');
+  assert.deepEqual([row.done, row.total, row.count, row.rate], [3, 4, 3, 0.75]);
+  state.log['2026-12-01'] = { w: 1 };
+  state.log['2026-12-03'] = { w: 1 };
+  [row] = rangeStats(state, '2026-11-27', '2026-12-03');
+  assert.deepEqual([row.done, row.total, row.count, row.rate], [4, 4, 5, 1]); // never above 100%
+  // over 30 days, 4 times a week is 17 times
+  [row] = rangeStats(state, '2026-11-04', '2026-12-03');
+  assert.equal(row.total, 17);
+});
+
+test('times per week is saved and loaded; a broken value becomes a normal goal', () => {
+  const data = blank();
+  const base = { name: 'A', emoji: '', category: '', type: 'check', target: 1, unit: '', days: [0, 1, 2, 3, 4, 5, 6], createdAt: '2026-12-01', archivedAt: null, isSteps: false };
+  data.goals.push({ id: 'g1', ...base, perWeek: 4 });
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(data))), data);
+  const odd = normalize({ goals: [{ id: 'x', ...base, perWeek: 9 }, { id: 'y', ...base, perWeek: '3' }, { id: 'z', ...base, perWeek: -1 }] });
+  assert.deepEqual(odd.goals.map((g) => g.perWeek), [0, 0, 0]);
 });

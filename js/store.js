@@ -47,6 +47,12 @@ function newId() {
   return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
+// 1-7 for a "times per week" goal, 0 for a goal with fixed weekdays.
+function cleanPerWeek(value) {
+  const n = Math.floor(Number(value));
+  return n >= 1 && n <= 7 ? n : 0;
+}
+
 function clearOtherStepsGoals(keepId) {
   for (const g of state.goals) if (g.id !== keepId) g.isSteps = false;
 }
@@ -61,6 +67,7 @@ export function addGoal(fields) {
     target: fields.type === 'number' ? fields.target : 1,
     unit: fields.type === 'number' ? fields.unit || '' : '',
     days: fields.days,
+    perWeek: cleanPerWeek(fields.perWeek),
     createdAt: todayKey(),
     archivedAt: null,
     isSteps: fields.type === 'number' && !!fields.isSteps,
@@ -81,6 +88,7 @@ export function updateGoal(id, fields) {
   goal.target = fields.type === 'number' ? fields.target : 1;
   goal.unit = fields.type === 'number' ? fields.unit || '' : '';
   goal.days = fields.days;
+  goal.perWeek = cleanPerWeek(fields.perWeek);
   goal.isSteps = fields.type === 'number' && !!fields.isSteps;
   if (goal.isSteps) clearOtherStepsGoals(goal.id);
   commit();

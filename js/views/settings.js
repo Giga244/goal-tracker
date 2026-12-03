@@ -1,9 +1,9 @@
 // Settings: the list of goals (edit, reorder), steps setup, and backup.
 
 import { getState, moveGoal, setSetting, importText, readBackup } from '../store.js';
-import { todayKey, daysLabel, parseKey } from '../dates.js';
+import { todayKey, parseKey } from '../dates.js';
 import { esc, fmt, icons, toast } from '../util.js';
-import { backupIsOld } from '../logic.js';
+import { backupIsOld, scheduleLabel } from '../logic.js';
 import { saveBackup } from '../backup.js';
 import { openEditor } from '../editor.js';
 import { openSheet, closeSheet } from '../sheet.js';
@@ -11,7 +11,7 @@ import { stepsGoal, startSync } from '../steps.js';
 
 function goalSummary(goal) {
   const type = goal.type === 'number' ? `Target ${fmt(goal.target)}${goal.unit ? ' ' + esc(goal.unit) : ''}` : 'Done / not done';
-  return `${goal.category ? esc(goal.category) + ' · ' : ''}${type} · ${daysLabel(goal.days)}${goal.isSteps ? ' · Health sync' : ''}`;
+  return `${goal.category ? esc(goal.category) + ' · ' : ''}${type} · ${scheduleLabel(goal)}${goal.isSteps ? ' · Health sync' : ''}`;
 }
 
 function restoreBackup(text) {
@@ -118,7 +118,7 @@ export function render(root) {
       <p class="backup-date ${backupIsOld(state.settings.lastBackup, todayKey()) ? 'old' : 'fresh'}">${lastBackup ? `Last backup: ${lastBackup}` : 'No backup saved yet.'}</p>
     </section>
 
-    <p class="about">Goal Tracker by flip.ya · version 1.1</p>`;
+    <p class="about">Goal Tracker by flip.ya · version 1.2</p>`;
 
   root.querySelectorAll('[data-edit]').forEach((b) =>
     b.addEventListener('click', () => openEditor(getState().goals.find((g) => g.id === b.dataset.edit))));

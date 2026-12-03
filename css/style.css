@@ -106,6 +106,9 @@ h1, h2, p { margin: 0; }
   padding: 14px 14px 14px 12px;
   transition: border-color 0.25s, background 0.25s, transform 0.12s;
 }
+.goal { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.goal.check { cursor: pointer; }
+.goal.check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .goal.check, .goal-line { display: flex; align-items: center; gap: 12px; }
 .goal.check:active { transform: scale(0.985); }
 .goal.done { border-color: rgba(94, 230, 168, 0.45); background: linear-gradient(0deg, rgba(94, 230, 168, 0.07), rgba(94, 230, 168, 0.07)), var(--card); }
@@ -133,6 +136,8 @@ h1, h2, p { margin: 0; }
   transition: background 0.2s, border-color 0.2s, color 0.2s;
 }
 .goal.done .box { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: var(--accent-ink); }
+/* A weekly goal that has reached its number: done, but not ticked on this day itself. */
+.goal.rest .box { background: transparent; border-color: rgba(94, 230, 168, 0.7); color: var(--accent); }
 .goal.pop .box { animation: pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .goal.pop { animation: glow 0.6s ease-out; }
 .goal.pop .box svg path { stroke-dasharray: 24; animation: draw 0.3s 0.08s ease-out both; }
@@ -160,6 +165,14 @@ h1, h2, p { margin: 0; }
 .num-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; min-height: 20px; }
 .num-now { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .goal.number.done .num-now { color: var(--accent); }
+
+.edit-btn {
+  width: 34px; height: 34px; flex: none; margin: -2px -4px;
+  display: grid; place-items: center;
+  border-radius: 50%; color: var(--muted);
+}
+.edit-btn:active { background: var(--card-2); color: var(--text); }
+.foot-actions { display: flex; align-items: center; gap: 10px; flex: none; }
 
 .mini {
   padding: 7px 12px; border-radius: 999px;
@@ -347,6 +360,7 @@ button.cal-day:active { transform: scale(0.92); }
 .emoji-grid button { aspect-ratio: 1; font-size: 22px; border-radius: 10px; }
 .emoji-grid button.on { background: var(--card-2); box-shadow: inset 0 0 0 2px var(--accent); }
 
+.sub-field { margin-top: 10px; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
 .days button { padding: 11px 0; border-radius: 11px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); }
 .days button.on { background: rgba(94, 230, 168, 0.16); border-color: rgba(94, 230, 168, 0.55); color: var(--accent); }

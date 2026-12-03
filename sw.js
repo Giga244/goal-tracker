@@ -1,7 +1,7 @@
 // Offline mode: keeps a copy of the app's files on the device.
 // When you change any file of the app, raise the number in CACHE so phones pick up the new version.
 
-const CACHE = 'goal-tracker-v2';
+const CACHE = 'goal-tracker-v3';
 const FILES = [
   './',
   'index.html',

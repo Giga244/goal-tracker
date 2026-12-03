@@ -1,7 +1,9 @@
 // The shape of the saved data, and the check that makes old or imported data safe to use.
 //
 //   goals:    [{ id, name, emoji, category, type: 'check' | 'number', target, unit, days: [0-6],
-//                createdAt, archivedAt, isSteps }]
+//                perWeek: 0 or 1-7, createdAt, archivedAt, isSteps }]
+//             perWeek 0 = the goal is for the fixed weekdays in "days";
+//             perWeek 1-7 = "this many times a week", on any days.
 //   log:      { '2026-12-03': { goalId: value } }   (check goals store 1, number goals the number)
 //   days:     { '2026-12-03': { mood: 1-5 or 0, note: 'text' } }
 //   settings: { shortcutName, lastBackup, stepsSyncedAt }
@@ -43,6 +45,7 @@ export function normalize(data) {
       target: type === 'number' && Number(g.target) > 0 ? Number(g.target) : 1,
       unit: typeof g.unit === 'string' ? g.unit.slice(0, 20) : '',
       days: days.length ? days : [...ALL_DAYS],
+      perWeek: [1, 2, 3, 4, 5, 6, 7].includes(g.perWeek) ? g.perWeek : 0,
       createdAt: isKey(g.createdAt) ? g.createdAt : todayKey(),
       archivedAt: isKey(g.archivedAt) ? g.archivedAt : null,
       isSteps: type === 'number' && !!g.isSteps,
